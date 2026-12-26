@@ -1,13 +1,4 @@
-"""Comprehensive automated unit tests for VaultPOS v0.4.3:
-- NIST SP 800-38D AES-256-GCM & PBKDF2-SHA256 (50k) cryptography
-- Dual-Password Envelope RBAC (Owner vs Cashier separation + independent password rotation)
-- 4-step idempotent WAL crash recovery & read-only corruption quarantine
-- Dual-book GST-compliant invoicing (daily Rule 46 VPG-DDMMYY-001 serials, rewind, multi-rate HSN/SAC tax slabs)
-- Live 62-minute play-session timers (admissions-only) with +15m / +30m extension slips (-EXT)
-- Persistent returning-customer loyalty engine (1-7d 15% / 8-30d 10% on admissions, surviving deletion, voidable)
-- Zero-dependency OOXML (.xlsx) Owner 4-sheet & Zero-PII 2-sheet CA GST reporting + formula neutralization
-- Offline dynamic UPI QR URIs, ISO/IEC 16388 Code 39 barcodes, 80mm ESC/POS packets, and CLI end-to-end
-"""
+"""Unit tests for VaultPOS crypto, RBAC, WAL recovery, GST invoicing, sessions, loyalty, reports, and CLI."""
 
 from __future__ import annotations
 

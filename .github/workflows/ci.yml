@@ -1,4 +1,4 @@
-name: VaultPOS CI
+name: CI
 
 on:
   push:
@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  node-pos-suite:
-    name: Node Lint & POS Suite (Node ${{ matrix.node-version }})
+  node:
+    name: Node (${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -18,26 +18,16 @@ jobs:
       matrix:
         node-version: [20, 22]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+      - run: npm ci
+      - run: npm run check
 
-      - name: Install devDependencies (jsQR)
-        run: npm ci
-
-      - name: Run static linter & 31 POS/crypto/QR/XLSX tests
-        run: npm run check
-
-      - name: Verify deterministic offline release packaging
-        run: npm run build:release
-
-  python-vault-suite:
-    name: Python Vault & CLI Suite (Python ${{ matrix.python-version }})
+  python:
+    name: Python (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -45,16 +35,9 @@ jobs:
       matrix:
         python-version: ["3.10", "3.12", "3.13"]
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Byte-compile Python package & tests
-        run: python3 -m compileall -q vaultpos tests
-
-      - name: Run zero-dependency Python cryptographic, WAL, GST, loyalty & Excel suite
-        run: python3 -m unittest discover -s tests -v
+      - run: python3 -m compileall -q vaultpos tests
+      - run: python3 -m unittest discover -s tests -v

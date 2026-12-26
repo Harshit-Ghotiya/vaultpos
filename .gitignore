@@ -1,4 +1,4 @@
-# Python artifacts
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -7,7 +7,7 @@ build/
 .venv/
 .pytest_cache/
 
-# Node tooling & workspace state
+# Node & OS
 .DS_Store
 node_modules/
 npm-debug.log*
@@ -15,8 +15,7 @@ coverage/
 tmp/
 temp/
 
-# Local encrypted vaults, exports & release bundles (never commit real store data)
-data.db
+# Local vaults, backups & exports
 *.db
 *.sqlite
 *.sqlite3
@@ -26,13 +25,14 @@ data.db
 *Backup*.json
 *Export*.csv
 *Report*.xls
+*Report*.xlsx
 backups/
 exports/
 VaultPOS_*.csv
 VaultPOS_*.xls
+VaultPOS_*.xlsx
 VaultPOS_A4_*.html
 VaultPOS_*.json
-ALL_CODE_BUNDLE.txt
 *.zip
 *.pdf
 *.png

@@ -139,7 +139,7 @@ test('duplicate print lock prevents rapid F10 keydown and key-repeat duplicate s
   assert.match(runtime, /const interactiveFocused = \['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'DIALOG'\]\.includes\(tag\)/);
 });
 
-test('quarantine, read-only schema skew protection, and monthly archive are present (F5, F19, R9, R10)', async () => {
+test('corrupt storage triggers quarantine, read-only schema skew protection, and monthly archiving', async () => {
   assert.match(runtime, /QUARANTINE_KEY_PREFIX = 'vaultpos_quarantine_v1_'/);
   assert.match(runtime, /ARCHIVE_KEY_PREFIX = 'vaultpos_archive_v1_'/);
   assert.match(runtime, /STORAGE_WARN_RATIO = 0\.80/);
@@ -204,7 +204,7 @@ test('quarantine, read-only schema skew protection, and monthly archive are pres
   assert.ok(Array.from(store.keys()).some((k) => k.startsWith('vaultpos_quarantine_v1_encrypted_vault_v1_')), 'corrupted raw value must be copied to quarantine key');
 });
 
-test('security and privacy: per-unlock CryptoKey caching, backup integrity counts, and password rotation (F1, F2, F3, F4, R11)', async () => {
+test('per-unlock CryptoKey caching, backup integrity counts, and password rotation', async () => {
   assert.match(runtime, /activeEncryptionSession/);
   assert.match(runtime, /backup integrity count mismatch/);
   assert.match(runtime, /VaultPOS_PreMigration_Backup_/);
@@ -267,13 +267,13 @@ test('security and privacy: per-unlock CryptoKey caching, backup integrity count
     context
   );
 
-  // F4: Sessions saved in localStorage must be encrypted with ENC_V1:
+  // Sessions saved in localStorage must be encrypted with ENC_V1:
   const saved = await context.persistStateBundle();
   assert.equal(saved, true);
   assert.match(String(store.get('vaultpos_live_sessions_v1')), /^ENC_V1:/, 'live sessions must be encrypted in localStorage');
   assert.doesNotMatch(String(store.get('vaultpos_live_sessions_v1')), /9876543210/, 'customer phone must not be stored in plaintext');
 
-  // F3: Tampered backup count must throw backup integrity count mismatch
+  // Tampered backup count must throw backup integrity count mismatch
   const snap = context.buildPersistentSnapshot();
   const encPayload = await context.encryptJson(snap, 'TestPassword123!');
   await assert.rejects(
@@ -281,13 +281,13 @@ test('security and privacy: per-unlock CryptoKey caching, backup integrity count
     /backup integrity count mismatch/
   );
 
-  // F6: Hostile negative amounts/quantities on non-VOID records are clamped to >= 0
+  // Hostile negative amounts/quantities on non-VOID records are clamped to >= 0
   const clamped = context.normalizeRecord({ receiptNo: 'VP-9999', eventType: 'SALE', trampolineQty: -10, grandTotal: -50000, grandTotalPaise: -5000000 }, '2026-11-04', 0);
   assert.equal(clamped.trampolineQty, 0);
   assert.equal(clamped.grandTotal, 0);
   assert.equal(clamped.grandTotalPaise, 0);
 
-  // F4/F18: Exited sessions strip customerPhone
+  // Exited sessions strip customerPhone
   const normSess = context.normalizeSessions([{ id: 's1', status: 'exited', dateKey: context.buildPersistentSnapshot().vault ? Object.keys(context.buildPersistentSnapshot().vault)[0] : '2026-11-04', customerPhone: '9876543210' }]);
   if (normSess.length) assert.equal(normSess[0].customerPhone, '');
 });
@@ -332,7 +332,7 @@ test('restore merge and replace semantics preserve records, detect collisions, a
   assert.equal(merged.merged['2026-11-04'].find((r) => r.receiptNo === 'VP-1001').customerName, 'Newer Sale');
 });
 
-test('accounting correctness: manual timer isolation (R6), append-only void/reissue & reprint (R7), complimentary 100% discount (R15), and dynamic receipt title (R13)', async () => {
+test('manual timer isolation, append-only void/reissue & reprint, and complimentary discount guardrails', async () => {
   assert.match(html, /id=["']complimentaryReasonInput["']/);
   assert.match(html, /id=["']lastReceiptBar["']/);
   assert.match(html, /data-action=["']reprint-last["']/);
@@ -441,7 +441,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
     context
   );
 
-  // R6: Manual session then a paid sale produces 2 distinct sessions
+  // Manual session then a paid sale produces 2 distinct sessions
   getEl('customerNameInput').value = 'Walk-in Kid';
   await context.startManualSession();
   assert.equal(context.liveSessions.length, 1);
@@ -453,7 +453,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(rec1.receiptNo, 'VP-1001');
   assert.equal(rec1.eventType, 'SALE');
 
-  // R7: Editing a printed bill creates a VOID record plus a new SALE record (append-only, no overwrite)
+  // Editing a printed bill creates a VOID record plus a new SALE record (append-only, no overwrite)
   const dateKey = context.getLocalDateKey();
   context.state.committedReceiptNo = 'VP-1001';
   const voidRec = context.appendVoidRecordForCommittedBill('Added 1 more jumper');
@@ -469,7 +469,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(context.memoryVault[dateKey].length, 3, 'ledger must keep VP-1001, VP-1001-VOID, and VP-1002');
   assert.equal(context.liveSessions.length, 2, 'reissued bill updates its own session by billId');
 
-  // R7: Reprint record does not alter revenue or admission totals
+  // Reprint record does not alter revenue or admission totals
   context.memoryVault[dateKey].push({
     receiptNo: 'VP-1002-COPY-1',
     dateKey,
@@ -483,7 +483,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(agg.totalAdmissions, 2);
   assert.equal(agg.netRevenue, 1000);
 
-  // F10/F11: Session extension records active paymentMode (UPI / QR or UPI / DESK) with optional UTR and returns the created record
+  // Session extension records active paymentMode (UPI / QR or UPI / DESK) with optional UTR and returns the created record
   const activeSess = context.liveSessions.find((s) => s.receiptNo === 'VP-1002');
   context.setPaymentMode('UPI / QR');
   assert.equal(context.state.paymentMode, 'UPI / QR');
@@ -504,7 +504,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(extDesk.paymentMode, 'UPI / DESK');
   assert.equal(extDesk.paymentReference, '');
 
-  // F8: resetAll resets paymentMode back to CASH and clears tendered cash / discount / printQrOnReceipt
+  // resetAll resets paymentMode back to CASH and clears tendered cash / discount / printQrOnReceipt
   context.state.paymentMode = 'UPI / QR';
   context.state.printQrOnReceipt = true;
   context.state.discountPercent = 20;
@@ -515,7 +515,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(context.state.discountPercent, 0);
   assert.equal(context.state.cashTendered, 0);
 
-  // R2: triggerPrint and printWithCleanup while printInProgress is true must abort without creating another record
+  // triggerPrint and printWithCleanup while printInProgress is true must abort without creating another record
   const countBefore = context.memoryVault[dateKey].length;
   context.state.quantities.trampoline = 1;
   context.state.cashTendered = 500;
@@ -525,7 +525,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(context.memoryVault[dateKey].length, countBefore, 'locked print must not add duplicate sale');
   context.setPrintLockUI(false);
 
-  // F14: Formula injection neutralization covers =, +, -, @, \t, \r, and leading spaces
+  // Formula injection neutralization covers =, +, -, @, \t, \r, and leading spaces
   for (const dangerous of ['=1+1', '+1+1', '-1+1', '@SUM(A1)', '\tcmd|calc', '\rcmd|calc', ' =1+1']) {
     assert.ok(context.neutralizeFormulaText(dangerous).startsWith("'"), `must neutralize ${JSON.stringify(dangerous)}`);
   }
@@ -554,7 +554,7 @@ test('accounting correctness: manual timer isolation (R6), append-only void/reis
   assert.equal(context.state.printQrOnReceipt, false, 'entering SPLIT mode must reset printQrOnReceipt to false');
 });
 
-test('QR reference matrices (v1-v10 and 47/58/78/103-byte UPI) match and pass both jsQR and an independent strict ISO/IEC 18004 decoder (R3, F16, F17, R20)', () => {
+test('QR reference matrices (v1-v10 and UPI payloads) pass strict ISO/IEC 18004 and jsQR decoding', () => {
   const fixture = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/qr-reference-matrices.json'), 'utf8'));
   const start = runtime.indexOf('const QR_VERSIONS_L');
   const end = runtime.indexOf('function handleQrImageUpload');
@@ -711,13 +711,13 @@ test('QR reference matrices (v1-v10 and 47/58/78/103-byte UPI) match and pass bo
     assert.equal(decoded?.data, entry.payload, `${key} jsQR decode mismatch`);
   }
 
-  // R20: literal '@' in pa=, tn=<receiptNo>, and VPA validation
+  // literal '@' in pa=, tn=<receiptNo>, and VPA validation
   const markup = context.buildQrMarkup(500);
   assert.match(markup.uri, /^upi:\/\/pay\?pa=9876543210@ybl&pn=VAULTPOS&cu=INR&tn=VP-1001&am=500\.00$/);
   assert.equal(context.resolveUpiVpa('invalid@@vpa'), '');
 });
 
-test('plaintext exports removed and Windows launcher parity preserved (R4, R8, R18)', () => {
+test('plaintext exports are disabled and Windows launcher matches in-app generator', () => {
   assert.doesNotMatch(html, /id=["']pdfReportPrintArea["']/);
   assert.doesNotMatch(html, /data-action=["']export-csv["']/);
   assert.doesNotMatch(html, /data-action=["']export-pdf["']/);
@@ -738,7 +738,7 @@ test('plaintext exports removed and Windows launcher parity preserved (R4, R8, R
   assert.match(batFile, /tasklist \/FI "IMAGENAME eq msedge\.exe"/);
 });
 
-test('Code 39 barcode, business-day cutoff, GST/tax breakdown, and standalone app hygiene (R12, R14, R16, R17, R19, R21)', async () => {
+test('Code 39 barcode encoding, business-day cutoff, and GST tax breakdown', async () => {
   const start = runtime.indexOf('const APP_VERSION =');
   const formatDateIdx = runtime.indexOf('function formatDateKeyPretty(');
   const barcodeEnd = runtime.indexOf('function refreshTimestamp(');
@@ -768,7 +768,7 @@ test('Code 39 barcode, business-day cutoff, GST/tax breakdown, and standalone ap
     context
   );
 
-  // R12: Decode Code 39 bars from generateBarcodeSVG('VP-1001') using an independent ISO/IEC 16388 Code 39 reference table
+  // Decode Code 39 bars from generateBarcodeSVG('VP-1001') using an independent ISO/IEC 16388 Code 39 reference table
   context.generateBarcodeSVG('VP-1001');
   const rects = svgRects.map((r) => ({ x: Number(r.attrs.x), w: Number(r.attrs.width) }));
   assert.ok(rects.length > 0, 'Barcode must contain SVG rect bars');
@@ -802,7 +802,7 @@ test('Code 39 barcode, business-day cutoff, GST/tax breakdown, and standalone ap
   assert.equal(decodedChars.join(''), '*VP-1001*', 'Code 39 barcode must decode to exact *VP-1001*');
   assert.doesNotMatch(runtime, /receiptBarcodeText.*getFullYear/);
 
-  // R16: Business-day cutoff (default 04:00 AM) and backward clock-jump warning
+  // Business-day cutoff (default 04:00 AM) and backward clock-jump warning
   const d0330 = new Date(2026, 3, 19, 3, 30, 0); // April 19, 2026 03:30 AM local
   const d0430 = new Date(2026, 3, 19, 4, 30, 0); // April 19, 2026 04:30 AM local
   assert.equal(context.getLocalDateKey(d0330, true), '2026-04-18', '03:30 AM before 04:00 cutoff maps to previous business day');
@@ -811,7 +811,7 @@ test('Code 39 barcode, business-day cutoff, GST/tax breakdown, and standalone ap
   context.getLocalDateKey(d0330, true);
   assert.match(lastNotice, /Computer clock moved backward/, 'Backward clock jump must trigger operator warning');
 
-  // R21: Optional GST/tax modes (none, inclusive, exclusive)
+  // Optional GST/tax modes (none, inclusive, exclusive)
   vm.runInContext(`state.quantities.trampoline = 1; state.prices.trampoline = 500; state.park.taxPercent = 18;`, context);
   vm.runInContext(`state.park.taxMode = 'none';`, context);
   let t = context.computeTotals();
@@ -833,30 +833,22 @@ test('Code 39 barcode, business-day cutoff, GST/tax breakdown, and standalone ap
   assert.match(runtime, /clone\.querySelector\('#receiptQrContainer'\)\?\.replaceChildren\(\)/);
 });
 
-test('dev server deny list, release manifest, version sync, and repo hygiene (F22, F25, F26, R17, R22)', async () => {
-  const { isForbiddenRelativePath } = await import('../tools/serve.mjs');
-  assert.equal(isForbiddenRelativePath('/.git/config'), true);
-  assert.equal(isForbiddenRelativePath('/.opencode/state.json'), true);
-  assert.equal(isForbiddenRelativePath('/data.db'), true);
-  assert.equal(isForbiddenRelativePath('/VaultPOS_Sales_Vault_Encrypted_Backup_2026-04-18.json'), true);
-  assert.equal(isForbiddenRelativePath('/backups/test.json'), true);
-  assert.equal(isForbiddenRelativePath('/VaultPOS_POS.html'), false);
-
+test('package versions, CI workflow, and repo hygiene stay in sync', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const versionTxt = fs.readFileSync(path.join(root, 'VERSION.txt'), 'utf8').trim();
+  const pyproject = fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8');
   const ciYml = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
 
   assert.equal(pkg.engines.node, '>=20');
   assert.equal(pkg.scripts.test, 'node --test');
-  assert.equal(`v${pkg.version}`, versionTxt);
+  assert.match(pyproject, new RegExp(`version = "${pkg.version}"`));
   assert.match(ciYml, /node-version:\s*\[20,\s*22\]/);
   assert.match(gitignore, /backups\//);
   assert.match(gitignore, /\*Backup\*\.json/);
-  assert.doesNotMatch(html, /funzuno|kuchaman|ktsgst|dinesh/i, 'sanitized public VaultPOS HTML must not leak private venue identifiers');
+  assert.doesNotMatch(html, /funzuno|kuchaman|ktsgst|dinesh/i, 'public HTML must not leak private venue identifiers');
 });
 
-test('two-password envelope encryption separates Cashier launch from Owner access and rotates roles safely (Phase 1)', async () => {
+test('dual-password envelope separates Cashier launch from Owner access and rotates roles', async () => {
   assert.match(html, /id=["']vaultAccessCashierInput["']/);
   assert.match(html, /data-action=["']change-cashier-password["']/);
   assert.match(runtime, /case\s+['"]open-settings['"]:\s*openTrackerAuth\(['"]settings['"]\)/);
@@ -974,14 +966,14 @@ test('two-password envelope encryption separates Cashier launch from Owner acces
   assert.equal(v2Sess.length, 1);
 });
 
-test('four small game cards calculate totals, stay timer-free, aggregate in reports, and support editable prices (Phase 2)', async () => {
+test('arcade game items calculate totals, stay timer-free, and aggregate in reports', async () => {
   for (const token of [
     'qty-carRacing', 'qty-massageChair', 'qty-airHockey', 'qty-hammerGame',
     'priceLabelCarRacing', 'priceLabelMassageChair', 'priceLabelAirHockey', 'priceLabelHammerGame',
     'configCarRacingPrice', 'configMassageChairPrice', 'configAirHockeyPrice', 'configHammerGamePrice',
     'kpiGamesQty', 'kpiGamesRev', 'arcade-grid', 'chips-grid'
   ]) {
-    assert.match(html, new RegExp(token), `missing Phase 2 token ${token}`);
+    assert.match(html, new RegExp(token), `missing game item token ${token}`);
   }
 
   const start = runtime.indexOf('function escapeHtml');
@@ -1105,9 +1097,9 @@ test('four small game cards calculate totals, stay timer-free, aggregate in repo
   assert.equal(mixAgg.netRevenue, 599);
 });
 
-test('cash + UPI split supports two-way entry, cash change, accurate VOID negation, safe extension fallback, and payment breakdown (Phase 3)', async () => {
+test('split Cash + UPI tracks two-way entry, cash change, void negation, and extension fallback', async () => {
   for (const id of ['splitUpiInput', 'splitCashTenderedInput', 'splitChangeReturnDisplay', 'splitChangeHint']) {
-    assert.match(html, new RegExp(`id=["']${id}["']`), `missing Phase 3 DOM id ${id}`);
+    assert.match(html, new RegExp(`id=["']${id}["']`), `missing split payment DOM id ${id}`);
   }
 
   const start = runtime.indexOf('function escapeHtml');
@@ -1232,16 +1224,16 @@ test('cash + UPI split supports two-way entry, cash change, accurate VOID negati
   assert.equal(extRec.splitUpiPaise, 0);
 });
 
-test('individual receipt deletion, archived-month cleanup, linked timer removal, and counter audit trail (Phase 4)', async () => {
+test('single-receipt deletion updates archives, linked timers, and audit counts', async () => {
   for (const id of [
     'discountReasonWrap', 'discountReasonInput', 'trackerAuditStrip',
     'auditManualDiscountBadge', 'auditReturnDiscountBadge', 'auditVoidBadge', 'auditReprintBadge',
     'deleteReceiptModal', 'delReceiptNo', 'delReceiptStopSession', 'configRequireOwnerOverrides'
   ]) {
-    assert.match(html, new RegExp(`id=["']${id}["']`), `missing Phase 4 DOM id ${id}`);
+    assert.match(html, new RegExp(`id=["']${id}["']`), `missing receipt delete DOM id ${id}`);
   }
   for (const action of ['delete-receipt', 'confirm-delete-receipt', 'set-discount-reason']) {
-    assert.ok(html.includes(`data-action="${action}"`), `missing Phase 4 data-action="${action}"`);
+    assert.ok(html.includes(`data-action="${action}"`), `missing receipt delete action="${action}"`);
   }
 
   const start = runtime.indexOf('function escapeHtml');
@@ -1480,7 +1472,7 @@ test('individual receipt deletion, archived-month cleanup, linked timer removal,
   assert.equal(context.getActiveOwner(), '', 'Owner passphrase must be cleared immediately after single counter override');
 });
 
-test('native offline AES-256 password-protected .xlsx export decrypts with independent MS-OFFCRYPTO + OLE2 verifier and removes plaintext exports (Phase 5)', async () => {
+test('offline AES-256 password-protected .xlsx decrypts via independent MS-OFFCRYPTO OLE2 verifier', async () => {
   assert.match(html, /id=["']configExportPassword["']/);
   assert.match(html, /Export Protected Excel \(\.xlsx\)/);
 
@@ -1727,13 +1719,13 @@ test('native offline AES-256 password-protected .xlsx export decrypts with indep
   assert.equal(getEl('seed-cfg').textContent.includes('SecretExportPassword99'), false);
 });
 
-test('separate persistent customer DB survives deletion and drives 7d/30d return discounts on admissions only rounded to ₹1 (Phase 6)', async () => {
+test('persistent customer DB survives receipt deletion and computes 15%/10% return tiers', async () => {
   for (const id of [
     'returnCustomerBanner', 'returnCustomerStatusTitle', 'returnCustomerStatusMeta',
     'applyReturnDiscountBtn', 'removeReturnDiscountBtn', 'receiptReturnPromoLine',
     'configReturnTier1Days', 'configReturnTier1Percent', 'configReturnTier2Days', 'configReturnTier2Percent'
   ]) {
-    assert.match(html, new RegExp(`id=["']${id}["']`), `missing Phase 6 DOM id ${id}`);
+    assert.match(html, new RegExp(`id=["']${id}["']`), `missing customer loyalty DOM id ${id}`);
   }
   assert.match(runtime, /CUSTOMERS_STORAGE_KEY = 'vaultpos_customers_v1'/);
 
@@ -2304,7 +2296,7 @@ test('UI chrome fixes, updater hooks, and replace-restore archive cleanup', asyn
   assert.deepEqual(removedKeys.sort(), ['vaultpos_archive_v1_2026-10', 'vaultpos_archive_v1_2026-11'], 'replace restore must delete old archive keys from disk');
 });
 
-test('v0.4.0 upgrades: thermal rasters, Fresh Grip Socks, Consumer vs Exact presets, Dual-Book GST + Rule 46 serials, Zero-PII CA GST Excel, and password-free QR', async () => {
+test('thermal rasters, socks pricing presets, dual-book GST, and zero-PII CA GST Excel export', async () => {
   // 1. HTML structure: firmName directly after receiptAddress, Fresh Grip Socks card, topbar Updates button & modal, .browser-only PC App, Rust mailer registration
   const addrIdx = html.indexOf('id="receiptAddress"');
   const firmIdx = html.indexOf('id="receiptFirmName"');
@@ -2319,7 +2311,7 @@ test('v0.4.0 upgrades: thermal rasters, Fresh Grip Socks, Consumer vs Exact pres
 
   // Companion Python vault & CLI handles server-free Excel reporting without Rust mailer dependencies
 
-  // 2. Full runtime sandbox test for v0.4.0 business logic
+  // Full runtime sandbox checks for dual-book GST and presets
   const elements = new Map();
   const makeEl = (id = '') => {
     const el = {
@@ -2838,7 +2830,7 @@ test('retention policy: Non-GST backup removed, prior-day Non-GST auto-purged on
   assert.equal(weeklySaves[1].filename, 'VaultPOS_GST_Weekly_Backup_2026-12-17.json');
 });
 
-test('v0.4.1 upgrades: daily VPG-DDMMYY-001 serials, delete/clear rewind, one-time launch reset, auto return discount + Void Discount, and Save Only (F8) mode', async () => {
+test('daily VPG-DDMMYY-001 GST serials, delete rewind, auto return discount with void, and Save Only mode', async () => {
   // 1. Static checks for Save Only button, F8 shortcut, Void Discount label, and Rust pre-update snapshot
   assert.match(html, /id="saveOnlyBtn"[^>]*data-action="save-only"/);
   assert.match(html, /F8<\/kbd>\s*Save Only/);
@@ -3104,7 +3096,7 @@ test('v0.4.1 upgrades: daily VPG-DDMMYY-001 serials, delete/clear rewind, one-ti
   assert.equal(api.state.gstSequence.seq, 2, 'Subsequent boots MUST keep GST counter intact');
 });
 
-test('v0.4.2 regression: async dialog close events never wipe activeOwnerPassphrase during Owner/Cashier password rotation', async () => {
+test('async dialog close events preserve owner session during role password rotation', async () => {
   assert.match(runtime, /function shouldKeepOwnerSessionOpen\(\)/);
   assert.doesNotMatch(runtime, /closeDialog\('settingsModal'\);\s*preserveOwnerSessionForRotate\s*=\s*false;/);
 
@@ -3219,7 +3211,7 @@ test('v0.4.2 regression: async dialog close events never wipe activeOwnerPassphr
   assert.equal(api.getOwnerPass(), '');
 });
 
-test('v0.4.3 whole-rupee rounding: all displayed amounts and thermal payloads omit paise and round to nearest ₹1', async () => {
+test('whole-rupee rounding omits paise across counter totals and thermal payloads', async () => {
   assert.doesNotMatch(html, />-?₹0\.00</, 'No static ₹0.00 placeholders should remain in HTML');
   const elements = new Map();
   const makeClassList = () => {

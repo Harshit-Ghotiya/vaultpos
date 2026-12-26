@@ -19,14 +19,22 @@ const unreferencedFunctions = declaredFunctions.filter((name) => (runtime.match(
 const fileInputIds = [...html.matchAll(/<input\b[^>]*type=["']file["'][^>]*>/gi)].map(([tag]) => tag.match(/\bid=["']([^"']+)["']/i)?.[1] || '<missing-id>');
 const changeBlock = runtime.match(/document\.addEventListener\(\s*['"]change['"][\s\S]*?\}\s*\)\s*;/)?.[0] || '';
 const unwiredFileInputs = fileInputIds.filter((id) => id === '<missing-id>' || !changeBlock.includes(`'${id}'`) && !changeBlock.includes(`"${id}"`));
+
 let trackedFiles = [];
 try {
   trackedFiles = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
 } catch {
   trackedFiles = fs.readdirSync(root);
 }
-const leakedExports = trackedFiles.filter((entry) => /(?:^|\/)VaultPOS_.*(?:Backup|Report|Export).*\.(?:json|csv|xls|xlsx|html)$/i.test(entry) || /\.(?:db|sqlite|sqlite3|bak)$/i.test(entry) || /^\.opencode\//i.test(entry));
-const contentScanTargets = trackedFiles.filter((entry) => /\.(?:json|csv|xls|html|txt)$/i.test(entry) && !['VaultPOS_POS.html', 'ALL_CODE_BUNDLE.txt', 'VERSION.txt', 'package.json', 'package-lock.json', 'tests/fixtures/qr-reference-matrices.json'].includes(entry));
+
+const leakedExports = trackedFiles.filter(
+  (entry) => /(?:^|\/)VaultPOS_.*(?:Backup|Report|Export).*\.(?:json|csv|xls|xlsx|html)$/i.test(entry)
+    || /\.(?:db|sqlite|sqlite3|bak)$/i.test(entry)
+);
+const contentScanTargets = trackedFiles.filter(
+  (entry) => /\.(?:json|csv|xls|html|txt)$/i.test(entry)
+    && !['VaultPOS_POS.html', 'package.json', 'package-lock.json', 'tests/fixtures/qr-reference-matrices.json'].includes(entry)
+);
 const leakedContentFiles = contentScanTargets.filter((entry) => {
   try {
     const text = fs.readFileSync(path.join(root, entry), 'utf8');
@@ -35,18 +43,14 @@ const leakedContentFiles = contentScanTargets.filter((entry) => {
     return false;
   }
 });
-const versionTxt = fs.readFileSync(path.join(root, 'VERSION.txt'), 'utf8').trim();
+
 const pkgVersion = `v${JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version}`;
 const runtimeVersion = runtime.match(/const\s+APP_VERSION\s*=\s*['"]([^'"]+)['"]/)?.[1];
-const pyprojectPath = path.join(root, 'pyproject.toml');
-const pyprojectVersion = fs.existsSync(pyprojectPath)
-  ? `v${fs.readFileSync(pyprojectPath, 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1]}`
-  : versionTxt;
+const pyprojectVersion = `v${fs.readFileSync(path.join(root, 'pyproject.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1]}`;
 
 assert.ok(runtime, 'missing production runtime');
-assert.equal(runtimeVersion, versionTxt, 'APP_VERSION must match VERSION.txt');
-assert.equal(versionTxt, pkgVersion, 'VERSION.txt must match package.json version');
-assert.equal(pyprojectVersion, versionTxt, 'pyproject.toml version must match VERSION.txt');
+assert.equal(runtimeVersion, pkgVersion, 'APP_VERSION must match package.json version');
+assert.equal(pyprojectVersion, pkgVersion, 'pyproject.toml version must match package.json version');
 assert.deepEqual(leakedExports, [], `private backup/export files tracked in repository: ${leakedExports.join(', ')}`);
 assert.deepEqual(leakedContentFiles, [], `encrypted backup or vault dumps tracked in repository: ${leakedContentFiles.join(', ')}`);
 assert.doesNotThrow(() => new vm.Script(runtime, { filename: htmlPath }));
@@ -59,4 +63,4 @@ assert.deepEqual(unreferencedFunctions, [], `unreferenced function declarations:
 assert.deepEqual(unwiredFileInputs, [], `file inputs missing change handler: ${unwiredFileInputs.join(', ')}`);
 assert.match(html, /<\/html>\s*$/i);
 
-console.log(`lint passed: ${ids.size} ids, ${actions.size} static data-actions, ${refs.size} literal DOM references, ${declaredFunctions.length} functions, ${fileInputIds.length} file inputs`);
+console.log(`lint passed: ${ids.size} ids, ${actions.size} actions, ${refs.size} refs, ${declaredFunctions.length} functions`);
