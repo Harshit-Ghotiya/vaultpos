@@ -1,4 +1,4 @@
-"""UPI QR URI generation, Code 39 barcode encoding, and 80mm thermal receipt layout/ESC-POS output."""
+"""UPI QR URI generation, Code 39 barcode encoding, and 80mm thermal receipt / ESC-POS byte rendering."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def build_upi_uri(
     *,
     payee_name: str = "VAULTPOS",
 ) -> str:
-    """Build a dynamic amount-embedded UPI payment URI suitable for QR encoding."""
+    """Build a dynamic amount-embedded UPI payment URI suitable for offline QR encoding."""
     cleaned_vpa = vpa.strip()
     if "@" not in cleaned_vpa:
         raise ValueError(f"Invalid UPI VPA: {vpa!r}")
@@ -111,36 +111,76 @@ def render_code39_ascii(text: str) -> str:
 
 
 def format_thermal_receipt(receipt: dict[str, Any], *, width: int = RECEIPT_LINE_WIDTH) -> str:
-    """Render a 72mm / 42-column thermal receipt layout ready for 80mm POS roll printing."""
+    """Render a 72mm / 42-column thermal receipt (standard, GST Tax Invoice, or Extension Slip)."""
     sep = "-" * width
     eq_sep = "=" * width
     park = str(receipt.get("park_name", "VAULTPOS"))[:width]
     receipt_no = str(receipt["receipt_no"])
     created_at = str(receipt.get("created_at", ""))[:19].replace("T", " ")
+    is_gst = receipt.get("tax_ledger") == "gst" or bool(receipt.get("gst"))
+    is_ext = receipt.get("event_type") == "EXTENSION" or receipt_no.endswith("-EXT")
+
+    if is_ext:
+        subtitle = "80mm Session Extension Slip"
+    elif is_gst:
+        subtitle = "TAX INVOICE (All-Inclusive GST)"
+    else:
+        subtitle = "80mm Offline Encrypted Thermal Receipt"
 
     lines = [
         park.center(width),
-        "80mm Offline Encrypted Thermal Receipt".center(width),
-        eq_sep,
-        f"Receipt : {receipt_no}",
-        f"Date    : {created_at}",
-        f"Guest   : {receipt.get('customer_name', 'Walk-in Guest')}",
-        f"Pay Mode: {receipt.get('payment_mode', 'CASH')}",
-        sep,
-        f"{'Item':<22}{'Qty':>4}{'Rate':>7}{'Amt':>9}"[:width],
-        sep,
+        subtitle.center(width),
     ]
+    if is_gst and receipt.get("gstin"):
+        lines.append(f"GSTIN: {receipt['gstin']}".center(width))
+
+    lines.extend(
+        [
+            eq_sep,
+            f"{'Invoice' if is_gst else 'Receipt'} : {receipt_no}",
+            f"Date    : {created_at}",
+            f"Guest   : {receipt.get('customer_name', 'Walk-in Guest')}",
+            f"Pay Mode: {receipt.get('payment_mode', 'CASH')}",
+            sep,
+            f"{'Item':<22}{'Qty':>4}{'Rate':>7}{'Amt':>9}"[:width],
+            sep,
+        ]
+    )
     for item in receipt.get("items", []):
         name = str(item["name"])[:21]
         qty = int(item["qty"])
         rate = str(item["unit_price"])
         amt = str(item["line_total"])
         lines.append(f"{name:<22}{qty:>4}{rate:>7}{amt:>9}"[:width])
+        if is_gst and item.get("hsn_sac"):
+            prefix = item.get("code_prefix", "SAC")
+            lines.append(f"  [{prefix} {item['hsn_sac']} @ {item.get('gst_rate', 18)}% incl.]"[:width])
+
+    lines.append(sep)
+    if receipt.get("discount_amount") and Decimal(str(receipt["discount_amount"])) > 0:
+        disc_label = f"DISCOUNT ({receipt.get('discount_percent', 0)}%)"
+        lines.append(f"{disc_label:<26}-{receipt['discount_amount']:>15}")
+        if receipt.get("discount_source") in ("RETURN_7D", "RETURN_30D"):
+            lines.append(f"Loyalty : {receipt.get('discount_reason', 'Returning Guest')}"[:width])
+
+    gst = receipt.get("gst")
+    if isinstance(gst, dict):
+        lines.append(f"{'TAXABLE VALUE (INR)':<26}{gst['taxable_value']:>16}")
+        for slab in gst.get("slabs", []):
+            half = slab.get("half_rate", slab["rate"] / 2)
+            lines.append(f"{f'CGST @ {half}%':<26}{slab['cgst_amount']:>16}")
+            lines.append(f"{f'SGST @ {half}%':<26}{slab['sgst_amount']:>16}")
 
     lines.extend(
         [
-            sep,
             f"{'GRAND TOTAL (INR)':<26}{receipt['total_amount']:>16}",
+        ]
+    )
+    if receipt.get("payment_mode") == "SPLIT":
+        lines.append(f"{'  CASH PAID (INR)':<26}{receipt.get('cash_paid', '0.00'):>16}")
+        lines.append(f"{'  UPI PAID (INR)':<26}{receipt.get('upi_paid', '0.00'):>16}")
+    lines.extend(
+        [
             f"{'TENDERED (INR)':<26}{receipt.get('cash_tendered', receipt['total_amount']):>16}",
             f"{'CHANGE DUE (INR)':<26}{receipt.get('change_due', '0.00'):>16}",
         ]
@@ -148,17 +188,19 @@ def format_thermal_receipt(receipt: dict[str, Any], *, width: int = RECEIPT_LINE
     if receipt.get("payment_reference"):
         lines.append(f"Ref     : {receipt['payment_reference']}")
 
-    upi_uri = build_upi_uri(
-        receipt.get("upi_vpa", "merchant@upi"),
-        receipt["total_amount"],
-        receipt_no,
-        payee_name=park,
-    )
+    total_val = Decimal(str(receipt["total_amount"]))
     barcode_strip = render_code39_ascii(receipt_no)[:width]
+    lines.append(sep)
+    if total_val > Decimal("0.00"):
+        upi_uri = build_upi_uri(
+            receipt.get("upi_vpa", "merchant@upi"),
+            receipt["total_amount"],
+            receipt_no,
+            payee_name=park,
+        )
+        lines.append(f"UPI QR  : {upi_uri}")
     lines.extend(
         [
-            sep,
-            f"UPI QR  : {upi_uri}",
             f"Code 39 : *{receipt_no}*",
             barcode_strip.center(width),
             eq_sep,

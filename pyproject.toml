@@ -4,12 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vaultpos"
-version = "0.2.0"
-description = "Offline-first AES-256-GCM encrypted point-of-sale vault and 80mm thermal receipt engine"
+version = "0.4.3"
+description = "Offline-first AES-256-GCM encrypted point-of-sale vault, dual-book GST invoicing, 62-min session manager, loyalty engine, and 80mm thermal receipt CLI"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+authors = [{ name = "Harshit Ghotiya" }]
+keywords = ["pos", "offline-first", "aes-256-gcm", "upi-qr", "thermal-printer", "gst", "escpos"]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/Harshit-Ghotiya/vaultpos"
 
 [project.scripts]
 vaultpos = "vaultpos.cli:main"

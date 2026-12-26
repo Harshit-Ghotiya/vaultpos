@@ -1,4 +1,4 @@
-"""Cryptographic primitives for VaultPOS: PBKDF2-HMAC-SHA256 + NIST SP 800-38D AES-256-GCM."""
+"""Cryptographic primitives for VaultPOS: PBKDF2-HMAC-SHA256, NIST SP 800-38D AES-256-GCM, and Dual-Password RBAC Envelopes."""
 
 from __future__ import annotations
 
@@ -20,6 +20,13 @@ NONCE_BYTES = 12
 TAG_BYTES = 16
 KEY_BYTES = 32
 BACKUP_SCHEMA_V2 = "ENC_BACKUP_V2"
+AUTH_ENVELOPE_SCHEMA_V1 = "AUTH_ENV_V1"
+MIN_OWNER_PASSWORD_LENGTH = 8
+MIN_CASHIER_PASSWORD_LENGTH = 6
+
+_ENV_OWNER_AAD = b"vaultpos_auth_env_owner"
+_ENV_CASHIER_AAD = b"vaultpos_auth_env_cashier"
+_ENV_VERIFIER_AAD = b"vaultpos_auth_env_owner_verifier"
 
 _GF128_R = 0xE1000000000000000000000000000000
 
@@ -74,7 +81,6 @@ def _aes256_encrypt_block(block: bytes, round_keys: list[bytes]) -> bytes:
     for r in range(1, 15):
         for idx in range(16):
             state[idx] = _SBOX[state[idx]]
-        # ShiftRows on column-major 4x4 state
         state[1], state[5], state[9], state[13] = state[5], state[9], state[13], state[1]
         state[2], state[6], state[10], state[14] = state[10], state[14], state[2], state[6]
         state[3], state[7], state[11], state[15] = state[15], state[3], state[7], state[11]
@@ -306,3 +312,143 @@ def decrypt_json_envelope(
         return json.loads(plaintext.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise VaultCryptoError("Decrypted vault payload is not valid UTF-8 JSON") from exc
+
+
+def generate_dek() -> str:
+    """Generate a random 256-bit Data Encryption Key encoded as base64."""
+    return base64.b64encode(os.urandom(KEY_BYTES)).decode("ascii")
+
+
+def create_auth_envelope(
+    dek_b64: str,
+    owner_password: str,
+    cashier_password: str,
+    *,
+    iterations: int = DEFAULT_PBKDF2_ITERATIONS,
+) -> dict[str, Any]:
+    """Create a Dual-Password `AUTH_ENV_V1` envelope wrapping one random DEK for Owner and Cashier roles."""
+    if not dek_b64:
+        raise VaultCryptoError("DEK cannot be empty")
+    if len(owner_password) < MIN_OWNER_PASSWORD_LENGTH:
+        raise VaultCryptoError(f"Owner password must be at least {MIN_OWNER_PASSWORD_LENGTH} characters")
+    if len(cashier_password) < MIN_CASHIER_PASSWORD_LENGTH:
+        raise VaultCryptoError(f"Cashier password must be at least {MIN_CASHIER_PASSWORD_LENGTH} characters")
+    if owner_password == cashier_password:
+        raise VaultCryptoError("Cashier password must be different from the Owner password")
+    return {
+        "schema": AUTH_ENVELOPE_SCHEMA_V1,
+        "version": 3,
+        "owner_wrap": encrypt_json_envelope(
+            {"role": "owner", "dek": dek_b64},
+            owner_password,
+            aad=_ENV_OWNER_AAD,
+            iterations=iterations,
+        ),
+        "cashier_wrap": encrypt_json_envelope(
+            {"role": "cashier", "dek": dek_b64},
+            cashier_password,
+            aad=_ENV_CASHIER_AAD,
+            iterations=iterations,
+        ),
+        "owner_verifier": encrypt_json_envelope(
+            {"role": "owner-check", "verified": True},
+            owner_password,
+            aad=_ENV_VERIFIER_AAD,
+            iterations=iterations,
+        ),
+    }
+
+
+def _validate_auth_envelope_shape(envelope: Any) -> dict[str, Any]:
+    if not isinstance(envelope, dict) or envelope.get("schema") != AUTH_ENVELOPE_SCHEMA_V1:
+        raise VaultCryptoError("Invalid or corrupted AUTH_ENV_V1 authentication envelope")
+    for field in ("owner_wrap", "cashier_wrap", "owner_verifier"):
+        if not isinstance(envelope.get(field), dict):
+            raise VaultCryptoError(f"Missing required envelope field: {field}")
+    return envelope
+
+
+def unwrap_auth_envelope(envelope: dict[str, Any], candidate_password: str) -> tuple[str, str]:
+    """Unwrap an `AUTH_ENV_V1` envelope and return `(role, dek_b64)` where role is `'owner'` or `'cashier'`."""
+    env = _validate_auth_envelope_shape(envelope)
+    try:
+        owner_data = decrypt_json_envelope(env["owner_wrap"], candidate_password, aad=_ENV_OWNER_AAD)
+        if owner_data.get("role") == "owner" and owner_data.get("dek"):
+            return "owner", str(owner_data["dek"])
+    except VaultCryptoError:
+        pass
+    try:
+        cashier_data = decrypt_json_envelope(env["cashier_wrap"], candidate_password, aad=_ENV_CASHIER_AAD)
+        if cashier_data.get("role") == "cashier" and cashier_data.get("dek"):
+            return "cashier", str(cashier_data["dek"])
+    except VaultCryptoError:
+        pass
+    raise VaultCryptoError("Invalid owner or cashier password")
+
+
+def verify_owner_envelope(envelope: dict[str, Any], candidate_password: str) -> bool:
+    """Return True iff `candidate_password` authenticates the Owner role of an `AUTH_ENV_V1` envelope."""
+    try:
+        env = _validate_auth_envelope_shape(envelope)
+        ver = decrypt_json_envelope(env["owner_verifier"], candidate_password, aad=_ENV_VERIFIER_AAD)
+        return ver.get("role") == "owner-check" and ver.get("verified") is True
+    except VaultCryptoError:
+        return False
+
+
+def rotate_envelope_password(
+    envelope: dict[str, Any],
+    owner_password: str,
+    role: str,
+    new_password: str,
+    *,
+    iterations: int = DEFAULT_PBKDF2_ITERATIONS,
+) -> dict[str, Any]:
+    """Independently rotate `'owner'` or `'cashier'` password without re-encrypting the underlying DEK."""
+    env = _validate_auth_envelope_shape(envelope)
+    owner_data = decrypt_json_envelope(env["owner_wrap"], owner_password, aad=_ENV_OWNER_AAD)
+    dek_b64 = str(owner_data.get("dek") or "")
+    if not dek_b64:
+        raise VaultCryptoError("Owner envelope is missing DEK material")
+
+    updated = dict(env)
+    if role == "owner":
+        if len(new_password) < MIN_OWNER_PASSWORD_LENGTH:
+            raise VaultCryptoError(f"Owner password must be at least {MIN_OWNER_PASSWORD_LENGTH} characters")
+        if new_password == owner_password:
+            raise VaultCryptoError("New owner password must differ from current owner password")
+        try:
+            cashier_check = decrypt_json_envelope(env["cashier_wrap"], new_password, aad=_ENV_CASHIER_AAD)
+            if cashier_check.get("role") == "cashier":
+                raise VaultCryptoError("Owner password must be different from the Cashier password")
+        except VaultCryptoError as exc:
+            if "different from the Cashier" in str(exc):
+                raise
+        updated["owner_wrap"] = encrypt_json_envelope(
+            {"role": "owner", "dek": dek_b64},
+            new_password,
+            aad=_ENV_OWNER_AAD,
+            iterations=iterations,
+        )
+        updated["owner_verifier"] = encrypt_json_envelope(
+            {"role": "owner-check", "verified": True},
+            new_password,
+            aad=_ENV_VERIFIER_AAD,
+            iterations=iterations,
+        )
+        return updated
+
+    if role == "cashier":
+        if len(new_password) < MIN_CASHIER_PASSWORD_LENGTH:
+            raise VaultCryptoError(f"Cashier password must be at least {MIN_CASHIER_PASSWORD_LENGTH} characters")
+        if new_password == owner_password:
+            raise VaultCryptoError("Cashier password must be different from the Owner password")
+        updated["cashier_wrap"] = encrypt_json_envelope(
+            {"role": "cashier", "dek": dek_b64},
+            new_password,
+            aad=_ENV_CASHIER_AAD,
+            iterations=iterations,
+        )
+        return updated
+
+    raise VaultCryptoError(f"Unsupported role {role!r}; expected 'owner' or 'cashier'")
