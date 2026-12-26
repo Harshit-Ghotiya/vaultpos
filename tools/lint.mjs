@@ -25,7 +25,7 @@ try {
 } catch {
   trackedFiles = fs.readdirSync(root);
 }
-const leakedExports = trackedFiles.filter((entry) => /(?:^|\/)VaultPOS_.*(?:Backup|Report|Export).*\.(?:json|csv|xls|html)$/i.test(entry) || /\.(?:db|sqlite|sqlite3|bak)$/i.test(entry) || /^\.opencode\//i.test(entry));
+const leakedExports = trackedFiles.filter((entry) => /(?:^|\/)VaultPOS_.*(?:Backup|Report|Export).*\.(?:json|csv|xls|xlsx|html)$/i.test(entry) || /\.(?:db|sqlite|sqlite3|bak)$/i.test(entry) || /^\.opencode\//i.test(entry));
 const contentScanTargets = trackedFiles.filter((entry) => /\.(?:json|csv|xls|html|txt)$/i.test(entry) && !['VaultPOS_POS.html', 'ALL_CODE_BUNDLE.txt', 'VERSION.txt', 'package.json', 'package-lock.json', 'tests/fixtures/qr-reference-matrices.json'].includes(entry));
 const leakedContentFiles = contentScanTargets.filter((entry) => {
   try {
@@ -38,10 +38,15 @@ const leakedContentFiles = contentScanTargets.filter((entry) => {
 const versionTxt = fs.readFileSync(path.join(root, 'VERSION.txt'), 'utf8').trim();
 const pkgVersion = `v${JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version}`;
 const runtimeVersion = runtime.match(/const\s+APP_VERSION\s*=\s*['"]([^'"]+)['"]/)?.[1];
+const pyprojectPath = path.join(root, 'pyproject.toml');
+const pyprojectVersion = fs.existsSync(pyprojectPath)
+  ? `v${fs.readFileSync(pyprojectPath, 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1]}`
+  : versionTxt;
 
 assert.ok(runtime, 'missing production runtime');
 assert.equal(runtimeVersion, versionTxt, 'APP_VERSION must match VERSION.txt');
 assert.equal(versionTxt, pkgVersion, 'VERSION.txt must match package.json version');
+assert.equal(pyprojectVersion, versionTxt, 'pyproject.toml version must match VERSION.txt');
 assert.deepEqual(leakedExports, [], `private backup/export files tracked in repository: ${leakedExports.join(', ')}`);
 assert.deepEqual(leakedContentFiles, [], `encrypted backup or vault dumps tracked in repository: ${leakedContentFiles.join(', ')}`);
 assert.doesNotThrow(() => new vm.Script(runtime, { filename: htmlPath }));

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +20,7 @@ assert.equal(htmlAppVersion, version, `VaultPOS_POS.html APP_VERSION (${htmlAppV
 const releaseManifest = JSON.stringify({
   name: pkg.name,
   version,
-  schemaVersion: 2,
+  schemaVersion: 3,
   supportedBrowser: 'Microsoft Edge / Chromium (Windows Kiosk & Desktop)',
   targetPrinter: 'TVS RP 3200 Lite (80mm Thermal Receipt Printer)',
   files: {
@@ -31,17 +30,17 @@ const releaseManifest = JSON.stringify({
 }, null, 2) + '\n';
 
 const optionalBundleFiles = [
-  'CLAUDE.md',
-  'HANDOFF.md',
-  'ROADMAP.md',
   'VERSION.txt',
   'README.md',
+  'LICENSE',
   'package.json',
   'package-lock.json',
+  'pyproject.toml',
   '.gitignore',
   '.editorconfig',
   '.gitattributes',
   'tests/pos-static.test.mjs',
+  'tests/test_vaultpos.py',
   'tools/lint.mjs',
   'tools/serve.mjs',
   'tools/build-release.mjs',
@@ -55,7 +54,7 @@ const bundleSections = [
 ];
 const divider = '================================================================================';
 let bundle = `${divider}\nVAULTPOS — COMPLETE CODEBASE BUNDLE\nRelease: ${version}\nTarget Hardware: TVS RP 3200 Lite (80mm Thermal Receipt Printer)\n${divider}\n\n`;
-for (const [name, content] of bundleSections) bundle += `FILE: ${name}\n${'-'.repeat(80)}\n${content.trimEnd()}\n\n`;
+for (const [name, content] of bundleSections) bundle += `FILE: ${name}\n${'-'.repeat(80)}\n${content.replace(/\r\n/g, '\n').trimEnd()}\n\n`;
 fs.writeFileSync(path.join(root, 'ALL_CODE_BUNDLE.txt'), bundle);
 
 function crc32(buffer) {
@@ -73,10 +72,10 @@ function u32(value) { const buffer = Buffer.alloc(4); buffer.writeUInt32LE(value
 function createZip(entries) {
   const localParts = []; const centralParts = []; let offset = 0;
   for (const [name, content] of entries) {
-    const nameBuffer = Buffer.from(name, 'utf8'); const source = Buffer.from(content, 'utf8'); const compressed = zlib.deflateRawSync(source, { level: 9 }); const crc = crc32(source);
-    const local = Buffer.concat([Buffer.from('PK\x03\x04', 'binary'), u16(20), u16(0), u16(8), u16(0), u16(0), u32(crc), u32(compressed.length), u32(source.length), u16(nameBuffer.length), u16(0), nameBuffer, compressed]);
+    const nameBuffer = Buffer.from(name, 'utf8'); const source = Buffer.from(content, 'utf8'); const crc = crc32(source);
+    const local = Buffer.concat([Buffer.from('PK\x03\x04', 'binary'), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(source.length), u32(source.length), u16(nameBuffer.length), u16(0), nameBuffer, source]);
     localParts.push(local);
-    centralParts.push(Buffer.concat([Buffer.from('PK\x01\x02', 'binary'), u16(20), u16(20), u16(0), u16(8), u16(0), u16(0), u32(crc), u32(compressed.length), u32(source.length), u16(nameBuffer.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), nameBuffer]));
+    centralParts.push(Buffer.concat([Buffer.from('PK\x01\x02', 'binary'), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(source.length), u32(source.length), u16(nameBuffer.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), nameBuffer]));
     offset += local.length;
   }
   const central = Buffer.concat(centralParts); const local = Buffer.concat(localParts);

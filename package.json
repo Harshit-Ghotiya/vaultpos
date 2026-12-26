@@ -1,8 +1,8 @@
 {
   "name": "vaultpos",
-  "version": "0.2.0",
+  "version": "0.4.3",
   "private": true,
-  "description": "Offline VaultPOS trampoline park and soft play POS development tooling",
+  "description": "Offline-first AES-256-GCM encrypted Point-of-Sale, dual-book GST invoicing, 62-min session manager, and 80mm thermal receipt engine",
   "type": "module",
   "engines": {
     "node": ">=20"
